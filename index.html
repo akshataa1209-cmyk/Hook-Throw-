@@ -1,20 +1,70 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
   <title>Hook Thrown</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link
+    href="https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Chakra+Petch:wght@600;700&display=swap"
+    rel="stylesheet"
+  />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
   <main class="game-shell">
-    <header class="game-header">
-      <h1 class="game-title">HOOK THROWN</h1>
+    <header class="top-bar">
+      <div class="brand">
+        <h1 class="game-title">HOOK THROWN</h1>
+        <p class="game-subtitle">Swing through the collapsing sky-foundry to reach the core</p>
+      </div>
+
+      <div class="toolbar" role="toolbar" aria-label="Game controls">
+        <button id="btnStart" class="btn btn-primary" type="button">Start <kbd>Enter</kbd></button>
+        <button id="btnRestart" class="btn" type="button">Restart <kbd>R</kbd></button>
+        <button id="btnPause" class="btn" type="button">Pause <kbd>Esc</kbd></button>
+        <button id="btnChapters" class="btn" type="button">Chapters <kbd>L</kbd></button>
+        <button id="btnSound" class="btn" type="button" aria-pressed="true">Sound: On <kbd>M</kbd></button>
+        <button id="btnTheme" class="btn" type="button" aria-label="Toggle light or dark theme">Theme: Dark</button>
+      </div>
     </header>
-    <div class="canvas-frame">
+
+    <section class="canvas-frame" aria-label="Game viewport">
       <canvas id="gameCanvas" width="1280" height="720"></canvas>
-    </div>
+
+      <div class="mobile-controls" aria-label="Touch controls">
+        <div class="mobile-move">
+          <button id="touchLeft" class="touch-btn" type="button" aria-label="Move left">◀</button>
+          <button id="touchRight" class="touch-btn" type="button" aria-label="Move right">▶</button>
+        </div>
+        <div class="mobile-actions">
+          <button id="touchJump" class="touch-btn" type="button" aria-label="Jump">Jump</button>
+          <button id="touchGrab" class="touch-btn touch-btn-accent" type="button" aria-label="Hold to grapple">Hold Grab</button>
+        </div>
+      </div>
+    </section>
+
+    <section class="help-grid" aria-label="How to play">
+      <article class="help-card">
+        <h2>Move &amp; Jump</h2>
+        <p>Use <kbd>A</kbd>/<kbd>D</kbd> or <kbd>◀</kbd>/<kbd>▶</kbd> to move, and <kbd>Space</kbd>, <kbd>W</kbd>, or <kbd>▲</kbd> to jump.</p>
+      </article>
+      <article class="help-card">
+        <h2>Grapple &amp; Swing</h2>
+        <p>Hold <kbd>Mouse</kbd>, <kbd>K</kbd>, or <kbd>Shift</kbd> near a glowing ring to latch on, swing for momentum, and release to launch.</p>
+      </article>
+      <article class="help-card">
+        <h2>Sparks &amp; Checkpoints</h2>
+        <p>Collect all 5 gold sparks and touch checkpoint flags. Falling respawns you at your latest checkpoint.</p>
+      </article>
+      <article class="help-card">
+        <h2>Drones &amp; Exit</h2>
+        <p>Stomp drones from above to defeat them. Reach the green exit fast to beat par and earn 3 stars.</p>
+      </article>
+    </section>
   </main>
+
   <script src="script.js"></script>
 </body>
 </html>
