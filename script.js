@@ -20,6 +20,7 @@
   const AIR_DRAG = 0.992;
   const COYOTE_TIME = 0.1;
   const JUMP_BUFFER_TIME = 0.13;
+  const INVULN_TIME = 1.2;
 
   const STATES = {
     MENU: "MENU",
@@ -101,6 +102,7 @@
       facing: 1,
       coyoteTimer: 0,
       jumpBufferTimer: 0,
+      invulnTimer: 0,
       scaleX: 1,
       scaleY: 1,
       grappleRing: null,
@@ -112,7 +114,7 @@
     return LEVELS[state.currentLevelIndex];
   }
 
-  function resetPlayerToCheckpoint() {
+  function resetPlayerToCheckpoint(grantInvuln = false) {
     const p = state.player;
     p.x = state.respawn.x;
     p.y = state.respawn.y;
@@ -121,6 +123,7 @@
     p.onGround = false;
     p.coyoteTimer = 0;
     p.jumpBufferTimer = 0;
+    p.invulnTimer = grantInvuln ? INVULN_TIME : 0;
     p.scaleX = 1;
     p.scaleY = 1;
     p.grappleRing = null;
@@ -215,6 +218,9 @@
     const lvl = currentLevel();
     state.time += dt;
     const p = state.player;
+    if (p.invulnTimer > 0) {
+      p.invulnTimer = Math.max(0, p.invulnTimer - dt);
+    }
     const moveDir = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
     if (moveDir !== 0) p.facing = moveDir;
 
@@ -347,10 +353,10 @@
       }
     }
 
-    // Fall respawn (keeps collected sparks)
+    // Fall respawn (keeps collected sparks, grants 1.2s invulnerability)
     if (p.y > HEIGHT + 80) {
       state.falls += 1;
-      resetPlayerToCheckpoint();
+      resetPlayerToCheckpoint(true);
     }
 
     // Exit check
@@ -389,6 +395,9 @@
   }
 
   function drawPip(p) {
+    if (p.invulnTimer > 0 && Math.floor(p.invulnTimer * 16) % 2 === 0) {
+      return;
+    }
     ctx.save();
     ctx.translate(p.x + p.w / 2, p.y + p.h);
     ctx.scale(p.scaleX, p.scaleY);
