@@ -23,6 +23,35 @@
     RESULT: "RESULT"
   };
 
+  const LEVELS = [
+    {
+      id: 1,
+      title: "Wake Up, Pip",
+      par: 15,
+      tip: "Hold Mouse / K / Shift near the ring, swing & release",
+      spawn: { x: 110, y: 500 },
+      platforms: [
+        { x: 40, y: 560, w: 340, h: 32 },
+        { x: 250, y: 440, w: 120, h: 22 },
+        { x: 860, y: 560, w: 380, h: 32 }
+      ],
+      rings: [
+        { x: 620, y: 260, r: 16 }
+      ],
+      sparks: [
+        { x: 210, y: 520 },
+        { x: 310, y: 400 },
+        { x: 540, y: 360 },
+        { x: 700, y: 360 },
+        { x: 960, y: 520 }
+      ],
+      checkpoints: [
+        { x: 900, y: 500 }
+      ],
+      exit: { x: 1160, y: 492, w: 46, h: 68 }
+    }
+  ];
+
   const ui = {
     btnStart: document.getElementById("btnStart"),
     btnRestart: document.getElementById("btnRestart"),
@@ -42,8 +71,12 @@
     showChapters: false,
     soundEnabled: true,
     theme: localStorage.getItem("hookThrownTheme") || "dark",
+    currentLevelIndex: 0,
     time: 0,
     falls: 0,
+    respawn: { x: 110, y: 500 },
+    sparks: [],
+    checkpoints: [],
     input: {
       left: false,
       right: false,
@@ -51,8 +84,8 @@
       grab: false
     },
     player: {
-      x: 120,
-      y: 480,
+      x: 110,
+      y: 500,
       vx: 0,
       vy: 0,
       w: PLAYER_WIDTH,
@@ -61,21 +94,17 @@
       facing: 1,
       grappleRing: null,
       ropeLength: 0
-    },
-    platforms: [
-      { x: 60, y: 540, w: 260, h: 28 },
-      { x: 920, y: 540, w: 280, h: 28 }
-    ],
-    rings: [
-      { x: 620, y: 270, r: 16 }
-    ],
-    exit: { x: 1110, y: 472, w: 46, h: 68 }
+    }
   };
 
-  function resetPlayer() {
+  function currentLevel() {
+    return LEVELS[state.currentLevelIndex];
+  }
+
+  function resetPlayerToCheckpoint() {
     const p = state.player;
-    p.x = 120;
-    p.y = 480;
+    p.x = state.respawn.x;
+    p.y = state.respawn.y;
     p.vx = 0;
     p.vy = 0;
     p.onGround = false;
@@ -83,13 +112,22 @@
     p.ropeLength = 0;
   }
 
-  function startPlay() {
+  function loadLevel(index) {
+    state.currentLevelIndex = index;
+    const lvl = currentLevel();
     state.mode = STATES.PLAY;
     state.paused = false;
     state.showChapters = false;
     state.time = 0;
     state.falls = 0;
-    resetPlayer();
+    state.respawn = { x: lvl.spawn.x, y: lvl.spawn.y };
+    state.sparks = lvl.sparks.map((s) => ({ x: s.x, y: s.y, collected: false }));
+    state.checkpoints = lvl.checkpoints.map((c) => ({ x: c.x, y: c.y, active: false }));
+    resetPlayerToCheckpoint();
+  }
+
+  function startPlay() {
+    loadLevel(state.currentLevelIndex);
   }
 
   function finishLevel() {
@@ -123,7 +161,7 @@
   function findNearestRing(px, py) {
     let best = null;
     let bestDist = GRAPPLE_REACH;
-    for (const ring of state.rings) {
+    for (const ring of currentLevel().rings) {
       const dist = Math.hypot(ring.x - px, ring.y - py);
       if (dist <= bestDist) {
         bestDist = dist;
@@ -136,6 +174,7 @@
   function stepPhysics(dt) {
     if (state.mode !== STATES.PLAY || state.paused) return;
 
+    const lvl = currentLevel();
     state.time += dt;
     const p = state.player;
     const moveDir = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
@@ -208,7 +247,7 @@
 
     // Platform collisions
     p.onGround = false;
-    for (const plat of state.platforms) {
+    for (const plat of lvl.platforms) {
       const overlapX = p.x < plat.x + plat.w && p.x + p.w > plat.x;
       const overlapY = p.y < plat.y + plat.h && p.y + p.h > plat.y;
       if (overlapX && overlapY) {
@@ -221,14 +260,31 @@
       }
     }
 
-    // Fall respawn
+    // Collect sparks
+    const px = p.x + p.w / 2;
+    const py = p.y + p.h / 2;
+    for (const spark of state.sparks) {
+      if (!spark.collected && Math.hypot(spark.x - px, spark.y - py) < 26) {
+        spark.collected = true;
+      }
+    }
+
+    // Checkpoint flags
+    for (const cp of state.checkpoints) {
+      if (!cp.active && Math.abs(px - cp.x) < 28 && Math.abs(py - (cp.y + 30)) < 44) {
+        cp.active = true;
+        state.respawn = { x: cp.x - p.w / 2, y: cp.y };
+      }
+    }
+
+    // Fall respawn (keeps collected sparks)
     if (p.y > HEIGHT + 80) {
       state.falls += 1;
-      resetPlayer();
+      resetPlayerToCheckpoint();
     }
 
     // Exit check
-    const ex = state.exit;
+    const ex = lvl.exit;
     if (
       p.x < ex.x + ex.w &&
       p.x + p.w > ex.x &&
@@ -263,8 +319,10 @@
   }
 
   function renderGameplay(isLight) {
+    const lvl = currentLevel();
+
     // Platforms
-    for (const plat of state.platforms) {
+    for (const plat of lvl.platforms) {
       ctx.fillStyle = isLight ? "#364374" : "#222b5c";
       ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
       ctx.fillStyle = "#5ef2c0";
@@ -275,7 +333,7 @@
     const p = state.player;
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
-    for (const ring of state.rings) {
+    for (const ring of lvl.rings) {
       const inRange = Math.hypot(ring.x - cx, ring.y - cy) <= GRAPPLE_REACH;
       ctx.beginPath();
       ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
@@ -294,9 +352,34 @@
       ctx.stroke();
     }
 
+    // Gold sparks
+    for (const spark of state.sparks) {
+      if (spark.collected) continue;
+      ctx.beginPath();
+      ctx.arc(spark.x, spark.y, 9, 0, Math.PI * 2);
+      ctx.fillStyle = "#ffd147";
+      ctx.fill();
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "#fff3b0";
+      ctx.stroke();
+    }
+
+    // Checkpoint flags
+    for (const cp of state.checkpoints) {
+      ctx.fillStyle = "#a6b4dc";
+      ctx.fillRect(cp.x - 2, cp.y, 4, 60);
+      ctx.fillStyle = cp.active ? "#5ef2c0" : "#ff6b6b";
+      ctx.beginPath();
+      ctx.moveTo(cp.x + 2, cp.y + 4);
+      ctx.lineTo(cp.x + 28, cp.y + 14);
+      ctx.lineTo(cp.x + 2, cp.y + 24);
+      ctx.closePath();
+      ctx.fill();
+    }
+
     // Green Exit
     ctx.fillStyle = "#2ee59d";
-    ctx.fillRect(state.exit.x, state.exit.y, state.exit.w, state.exit.h);
+    ctx.fillRect(lvl.exit.x, lvl.exit.y, lvl.exit.w, lvl.exit.h);
 
     // Pip (appears ONLY in gameplay)
     ctx.fillStyle = "#ffffff";
@@ -305,11 +388,24 @@
     const eyeX = p.facing > 0 ? p.x + p.w - 9 : p.x + 4;
     ctx.fillRect(eyeX, p.y + 8, 5, 6);
 
-    // HUD
+    // Swing tip
+    if (lvl.tip) {
+      ctx.textAlign = "center";
+      ctx.fillStyle = isLight ? "rgba(20, 26, 56, 0.72)" : "rgba(238, 243, 255, 0.72)";
+      ctx.font = "500 16px 'Barlow', sans-serif";
+      ctx.fillText(lvl.tip, WIDTH / 2, 74);
+    }
+
+    // HUD: Chapter, Time, Falls, Par, Sparks
+    const collectedCount = state.sparks.filter((s) => s.collected).length;
     ctx.textAlign = "left";
     ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
     ctx.font = "600 18px 'Chakra Petch', sans-serif";
-    ctx.fillText(`Time: ${state.time.toFixed(1)}s   Falls: ${state.falls}`, 24, 34);
+    ctx.fillText(
+      `Ch ${lvl.id}: ${lvl.title}   |   Time: ${state.time.toFixed(1)}s   |   Par: ${lvl.par}s   |   Falls: ${state.falls}   |   Sparks: ${collectedCount}/${state.sparks.length}`,
+      24,
+      34
+    );
 
     if (state.paused) {
       ctx.fillStyle = "rgba(11, 14, 35, 0.65)";
@@ -338,12 +434,18 @@
       ctx.fillText("HOOK THROWN", WIDTH / 2, HEIGHT / 2 - 20);
       ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
       ctx.font = "500 20px 'Barlow', sans-serif";
-      ctx.fillText("Press Start or Enter to enter gameplay directly", WIDTH / 2, HEIGHT / 2 + 24);
+      ctx.fillText("Press Start or Enter to enter Chapter 1: Wake Up, Pip", WIDTH / 2, HEIGHT / 2 + 24);
     } else if (state.mode === STATES.RESULT) {
-      ctx.fillText("CHAPTER COMPLETE", WIDTH / 2, HEIGHT / 2 - 28);
+      const lvl = currentLevel();
+      const collectedCount = state.sparks.filter((s) => s.collected).length;
+      ctx.fillText("CHAPTER COMPLETE", WIDTH / 2, HEIGHT / 2 - 36);
       ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
       ctx.font = "500 22px 'Barlow', sans-serif";
-      ctx.fillText(`Time: ${state.time.toFixed(2)}s  |  Falls: ${state.falls}`, WIDTH / 2, HEIGHT / 2 + 16);
+      ctx.fillText(
+        `Time: ${state.time.toFixed(2)}s (Par ${lvl.par}s)  |  Falls: ${state.falls}  |  Sparks: ${collectedCount}/${state.sparks.length}`,
+        WIDTH / 2,
+        HEIGHT / 2 + 12
+      );
       ctx.fillText("Press R or Restart to play again", WIDTH / 2, HEIGHT / 2 + 52);
     }
   }
