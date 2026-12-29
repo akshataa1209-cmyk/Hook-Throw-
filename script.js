@@ -552,31 +552,63 @@
       ctx.fill();
     }
 
-    // Green Exit
+    // Always-open green exit
+    const ex = lvl.exit;
+    ctx.save();
+    ctx.shadowColor = "#2ee59d";
+    ctx.shadowBlur = 16;
     ctx.fillStyle = "#2ee59d";
-    ctx.fillRect(lvl.exit.x, lvl.exit.y, lvl.exit.w, lvl.exit.h);
+    ctx.beginPath();
+    ctx.roundRect(ex.x, ex.y, ex.w, ex.h, 8);
+    ctx.fill();
+    ctx.fillStyle = "#0b0e23";
+    ctx.font = "700 12px 'Chakra Petch', sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(lvl.exitLabel || "EXIT", ex.x + ex.w / 2, ex.y + ex.h / 2 + 4);
+    ctx.restore();
 
     // Pip (appears ONLY in gameplay) with squash-and-stretch
     drawPip(p);
 
-    // Swing tip
-    if (lvl.tip) {
+    // Contextual swing instruction
+    let instruction = lvl.tip || "";
+    if (p.grappleRing) {
+      instruction = "Swing with A/D or Arrows — Release to launch!";
+    } else if (targetRing) {
+      instruction = "Hold Mouse / K / Shift to grab ring";
+    }
+    if (instruction) {
       ctx.textAlign = "center";
-      ctx.fillStyle = isLight ? "rgba(20, 26, 56, 0.72)" : "rgba(238, 243, 255, 0.72)";
+      ctx.fillStyle = isLight ? "rgba(20, 26, 56, 0.78)" : "rgba(238, 243, 255, 0.78)";
       ctx.font = "500 16px 'Barlow', sans-serif";
-      ctx.fillText(lvl.tip, WIDTH / 2, 74);
+      ctx.fillText(instruction, WIDTH / 2, 74);
     }
 
-    // HUD: Chapter, Time, Falls, Par, Sparks
+    // HUD: Chapter, Sparks, Falls, Elapsed Time (with warning colors), Par Time
     const collectedCount = state.sparks.filter((s) => s.collected).length;
+    const timerColor =
+      state.time > lvl.par
+        ? "#ff6b6b"
+        : state.time >= lvl.par * 0.8
+          ? "#ffd147"
+          : isLight
+            ? "#141a38"
+            : "#eef3ff";
+
     ctx.textAlign = "left";
-    ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
     ctx.font = "600 18px 'Chakra Petch', sans-serif";
-    ctx.fillText(
-      `Ch ${lvl.id}: ${lvl.title}   |   Time: ${state.time.toFixed(1)}s   |   Par: ${lvl.par}s   |   Falls: ${state.falls}   |   Sparks: ${collectedCount}/${state.sparks.length}`,
-      24,
-      34
-    );
+    ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
+    const prefix = `Ch ${lvl.id}: ${lvl.title}   |   Sparks: ${collectedCount}/${state.sparks.length}   |   Falls: ${state.falls}   |   `;
+    ctx.fillText(prefix, 24, 34);
+
+    const prefixWidth = ctx.measureText(prefix).width;
+    ctx.fillStyle = timerColor;
+    const timeText = `Time: ${state.time.toFixed(1)}s`;
+    ctx.fillText(timeText, 24 + prefixWidth, 34);
+
+    const timeWidth = ctx.measureText(timeText).width;
+    ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
+    ctx.fillText(`   |   Par: ${lvl.par}s`, 24 + prefixWidth + timeWidth, 34);
 
     if (state.paused) {
       ctx.fillStyle = "rgba(11, 14, 35, 0.65)";
