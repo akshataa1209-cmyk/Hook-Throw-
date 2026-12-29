@@ -18,6 +18,8 @@
   const MAX_FALL_SPEED = 1000;
   const GROUND_FRICTION = 1800;
   const AIR_DRAG = 0.992;
+  const COYOTE_TIME = 0.1;
+  const JUMP_BUFFER_TIME = 0.13;
 
   const STATES = {
     MENU: "MENU",
@@ -94,6 +96,10 @@
       h: PLAYER_HEIGHT,
       onGround: false,
       facing: 1,
+      coyoteTimer: 0,
+      jumpBufferTimer: 0,
+      scaleX: 1,
+      scaleY: 1,
       grappleRing: null,
       ropeLength: 0
     }
@@ -110,6 +116,10 @@
     p.vx = 0;
     p.vy = 0;
     p.onGround = false;
+    p.coyoteTimer = 0;
+    p.jumpBufferTimer = 0;
+    p.scaleX = 1;
+    p.scaleY = 1;
     p.grappleRing = null;
     p.ropeLength = 0;
   }
@@ -210,10 +220,24 @@
       else p.vx -= Math.sign(p.vx) * drop;
     }
 
-    // Jump
-    if (state.input.jump && p.onGround) {
+    // Coyote time & jump buffer
+    if (p.onGround) {
+      p.coyoteTimer = COYOTE_TIME;
+    } else {
+      p.coyoteTimer = Math.max(0, p.coyoteTimer - dt);
+    }
+
+    if (p.jumpBufferTimer > 0) {
+      p.jumpBufferTimer = Math.max(0, p.jumpBufferTimer - dt);
+    }
+
+    if (p.jumpBufferTimer > 0 && p.coyoteTimer > 0) {
       p.vy = -JUMP_SPEED;
       p.onGround = false;
+      p.coyoteTimer = 0;
+      p.jumpBufferTimer = 0;
+      p.scaleX = 0.78;
+      p.scaleY = 1.28;
     }
 
     // Gravity & fall speed cap
@@ -257,6 +281,7 @@
     }
 
     // Platform collisions
+    const wasOnGround = p.onGround;
     p.onGround = false;
     for (const plat of lvl.platforms) {
       const overlapX = p.x < plat.x + plat.w && p.x + p.w > plat.x;
@@ -267,9 +292,17 @@
           p.y = plat.y - p.h;
           p.vy = 0;
           p.onGround = true;
+          if (!wasOnGround) {
+            p.scaleX = 1.28;
+            p.scaleY = 0.76;
+          }
         }
       }
     }
+
+    // Smoothly recover squash-and-stretch
+    p.scaleX += (1 - p.scaleX) * Math.min(1, 14 * dt);
+    p.scaleY += (1 - p.scaleY) * Math.min(1, 14 * dt);
 
     // Collect sparks
     const px = p.x + p.w / 2;
@@ -392,12 +425,16 @@
     ctx.fillStyle = "#2ee59d";
     ctx.fillRect(lvl.exit.x, lvl.exit.y, lvl.exit.w, lvl.exit.h);
 
-    // Pip (appears ONLY in gameplay)
+    // Pip (appears ONLY in gameplay) with squash-and-stretch
+    ctx.save();
+    ctx.translate(p.x + p.w / 2, p.y + p.h);
+    ctx.scale(p.scaleX, p.scaleY);
     ctx.fillStyle = "#ffffff";
-    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillRect(-p.w / 2, -p.h, p.w, p.h);
     ctx.fillStyle = "#0b0e23";
-    const eyeX = p.facing > 0 ? p.x + p.w - 9 : p.x + 4;
-    ctx.fillRect(eyeX, p.y + 8, 5, 6);
+    const eyeX = p.facing > 0 ? p.w / 2 - 9 : -p.w / 2 + 4;
+    ctx.fillRect(eyeX, -p.h + 8, 5, 6);
+    ctx.restore();
 
     // Swing tip
     if (lvl.tip) {
@@ -487,6 +524,7 @@
     el.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       setActive(true);
+      if (key === "jump") state.player.jumpBufferTimer = JUMP_BUFFER_TIME;
     });
     el.addEventListener("pointerup", () => setActive(false));
     el.addEventListener("pointercancel", () => setActive(false));
@@ -521,6 +559,9 @@
     if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") state.input.left = true;
     if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") state.input.right = true;
     if (e.key === "w" || e.key === "W" || e.key === "ArrowUp" || e.key === " ") {
+      if (!state.input.jump) {
+        state.player.jumpBufferTimer = JUMP_BUFFER_TIME;
+      }
       state.input.jump = true;
     }
     if (e.key === "k" || e.key === "K" || e.key === "Shift") state.input.grab = true;
