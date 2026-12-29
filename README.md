@@ -9,3 +9,5 @@ A 2D grappling platformer built with HTML, CSS, vanilla JavaScript, and HTML5 Ca
 
 ## Project Setup
 Open `index.html` in a modern web browser.
+
+<!-- GitHub connection test -->
