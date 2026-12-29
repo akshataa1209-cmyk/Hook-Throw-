@@ -85,7 +85,10 @@
       left: false,
       right: false,
       jump: false,
-      grab: false
+      grab: false,
+      mouseX: WIDTH / 2,
+      mouseY: HEIGHT / 2,
+      hasMouseAim: false
     },
     player: {
       x: 110,
@@ -170,13 +173,36 @@
     state.showChapters = !state.showChapters;
   }
 
-  function findNearestRing(px, py) {
+  function findBestTargetRing(p) {
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    const headY = p.y;
+
+    let aimX = p.facing;
+    let aimY = 0;
+    if (state.input.hasMouseAim) {
+      const mdx = state.input.mouseX - cx;
+      const mdy = state.input.mouseY - cy;
+      const mLen = Math.hypot(mdx, mdy);
+      if (mLen > 1) {
+        aimX = mdx / mLen;
+        aimY = mdy / mLen;
+      }
+    }
+
     let best = null;
-    let bestDist = GRAPPLE_REACH;
+    let bestScore = Infinity;
     for (const ring of currentLevel().rings) {
-      const dist = Math.hypot(ring.x - px, ring.y - py);
-      if (dist <= bestDist) {
-        bestDist = dist;
+      const dx = ring.x - cx;
+      const dy = ring.y - cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist < 30 || dist > GRAPPLE_REACH) continue;
+      if (ring.y > headY + 40) continue;
+
+      const aimAlignment = (dx / dist) * aimX + (dy / dist) * aimY;
+      const score = dist - 260 * aimAlignment;
+      if (score < bestScore) {
+        bestScore = score;
         best = ring;
       }
     }
@@ -197,7 +223,7 @@
     const centerY = p.y + p.h / 2;
     if (state.input.grab) {
       if (!p.grappleRing) {
-        const ring = findNearestRing(centerX, centerY);
+        const ring = findBestTargetRing(p);
         if (ring) {
           p.grappleRing = ring;
           p.ropeLength = Math.max(70, Math.min(GRAPPLE_REACH, Math.hypot(ring.x - centerX, ring.y - centerY)));
@@ -435,17 +461,51 @@
       ctx.fillRect(plat.x, plat.y, plat.w, 4);
     }
 
-    // Grapple rings
+    // Grapple rings with glow + aim assistance
     const p = state.player;
     const cx = p.x + p.w / 2;
     const cy = p.y + p.h / 2;
+    const targetRing = p.grappleRing || findBestTargetRing(p);
+
     for (const ring of lvl.rings) {
-      const inRange = Math.hypot(ring.x - cx, ring.y - cy) <= GRAPPLE_REACH;
+      const isTarget = ring === targetRing;
+      ctx.save();
+      ctx.shadowColor = "#5ef2c0";
+      ctx.shadowBlur = isTarget ? 18 : 8;
       ctx.beginPath();
       ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = inRange ? "#5ef2c0" : "rgba(94, 242, 192, 0.45)";
+      ctx.lineWidth = isTarget ? 4.5 : 3.5;
+      ctx.strokeStyle = isTarget ? "#5ef2c0" : "rgba(94, 242, 192, 0.5)";
       ctx.stroke();
+      ctx.restore();
+    }
+
+    // Dashed targeting line & rotating marker on best target ring
+    if (targetRing && !p.grappleRing) {
+      ctx.save();
+      ctx.setLineDash([7, 6]);
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(targetRing.x, targetRing.y);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(94, 242, 192, 0.65)";
+      ctx.stroke();
+      ctx.restore();
+
+      // Rotating marker
+      ctx.save();
+      ctx.translate(targetRing.x, targetRing.y);
+      ctx.rotate(state.time * 2.6);
+      ctx.strokeStyle = "#ffd147";
+      ctx.lineWidth = 2.5;
+      const mr = targetRing.r + 7;
+      for (let i = 0; i < 4; i += 1) {
+        const a = (i * Math.PI) / 2;
+        ctx.beginPath();
+        ctx.arc(0, 0, mr, a - 0.25, a + 0.25);
+        ctx.stroke();
+      }
+      ctx.restore();
     }
 
     // Grapple line
@@ -598,6 +658,13 @@
   bindTouchButton(ui.touchRight, "right");
   bindTouchButton(ui.touchJump, "jump");
   bindTouchButton(ui.touchGrab, "grab");
+
+  canvas.addEventListener("mousemove", (e) => {
+    const rect = canvas.getBoundingClientRect();
+    state.input.mouseX = ((e.clientX - rect.left) / rect.width) * WIDTH;
+    state.input.mouseY = ((e.clientY - rect.top) / rect.height) * HEIGHT;
+    state.input.hasMouseAim = true;
+  });
 
   canvas.addEventListener("mousedown", () => {
     state.input.grab = true;
