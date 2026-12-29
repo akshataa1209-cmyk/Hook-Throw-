@@ -12,8 +12,10 @@
   const GRAPPLE_REACH = 360;
   const PLAYER_WIDTH = 26;
   const PLAYER_HEIGHT = 34;
-  const MOVE_ACCEL = 2200;
+  const GROUND_ACCEL = 2400;
+  const AIR_ACCEL = 1300;
   const MAX_RUN_SPEED = 320;
+  const MAX_FALL_SPEED = 1000;
   const GROUND_FRICTION = 1800;
   const AIR_DRAG = 0.992;
 
@@ -197,7 +199,7 @@
 
     // Horizontal movement
     if (moveDir !== 0) {
-      const accel = p.grappleRing ? MOVE_ACCEL * 0.65 : MOVE_ACCEL;
+      const accel = p.onGround ? GROUND_ACCEL : AIR_ACCEL;
       p.vx += moveDir * accel * dt;
       if (!p.grappleRing) {
         p.vx = Math.max(-MAX_RUN_SPEED, Math.min(MAX_RUN_SPEED, p.vx));
@@ -214,8 +216,8 @@
       p.onGround = false;
     }
 
-    // Gravity
-    p.vy += GRAVITY * dt;
+    // Gravity & fall speed cap
+    p.vy = Math.min(MAX_FALL_SPEED, p.vy + GRAVITY * dt);
     if (!p.onGround) {
       p.vx *= AIR_DRAG;
     }
@@ -223,6 +225,15 @@
     // Integrate position
     p.x += p.vx * dt;
     p.y += p.vy * dt;
+
+    // Screen boundaries
+    if (p.x < 0) {
+      p.x = 0;
+      if (p.vx < 0) p.vx = 0;
+    } else if (p.x + p.w > WIDTH) {
+      p.x = WIDTH - p.w;
+      if (p.vx > 0) p.vx = 0;
+    }
 
     // Grapple pendulum constraint
     if (p.grappleRing) {
@@ -504,10 +515,12 @@
   });
 
   window.addEventListener("keydown", (e) => {
+    if ([" ", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"].includes(e.key)) {
+      e.preventDefault();
+    }
     if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") state.input.left = true;
     if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") state.input.right = true;
     if (e.key === "w" || e.key === "W" || e.key === "ArrowUp" || e.key === " ") {
-      if (state.mode === STATES.PLAY) e.preventDefault();
       state.input.jump = true;
     }
     if (e.key === "k" || e.key === "K" || e.key === "Shift") state.input.grab = true;
