@@ -362,6 +362,68 @@
     }
   }
 
+  function drawPip(p) {
+    ctx.save();
+    ctx.translate(p.x + p.w / 2, p.y + p.h);
+    ctx.scale(p.scaleX, p.scaleY);
+
+    const halfW = p.w / 2;
+    const isMoving = p.onGround && Math.abs(p.vx) > 15;
+    const walkPhase = isMoving ? Math.sin(state.time * 16) : 0;
+    const legLiftL = p.onGround ? Math.max(0, walkPhase) * 3 : 3;
+    const legLiftR = p.onGround ? Math.max(0, -walkPhase) * 3 : 1;
+
+    // Animated legs
+    ctx.fillStyle = "#cfd9f2";
+    ctx.fillRect(-8, -6 - legLiftL, 5, 6);
+    ctx.fillRect(3, -6 - legLiftR, 5, 6);
+
+    // Golden antenna
+    ctx.strokeStyle = "#ffd147";
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -p.h + 2);
+    ctx.lineTo(p.facing * -2, -p.h - 7);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(p.facing * -2, -p.h - 8, 2.8, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffd147";
+    ctx.fill();
+
+    // White robot body (preserving 26x34 hitbox)
+    ctx.fillStyle = "#ffffff";
+    ctx.beginPath();
+    ctx.roundRect(-halfW, -p.h + 2, p.w, p.h - 7, 6);
+    ctx.fill();
+
+    // Dark visor
+    const visorX = p.facing > 0 ? -halfW + 6 : -halfW + 3;
+    ctx.fillStyle = "#11172b";
+    ctx.beginPath();
+    ctx.roundRect(visorX, -p.h + 6, p.w - 9, 10, 3);
+    ctx.fill();
+
+    // Blinking mint eyes
+    const blinkCycle = state.time % 3.2;
+    const isBlinking = blinkCycle > 3.06;
+    ctx.fillStyle = "#5ef2c0";
+    if (isBlinking) {
+      ctx.fillRect(visorX + 3, -p.h + 11, 4, 1.5);
+      ctx.fillRect(visorX + 10, -p.h + 11, 4, 1.5);
+    } else {
+      ctx.fillRect(visorX + 3, -p.h + 9, 4, 4);
+      ctx.fillRect(visorX + 10, -p.h + 9, 4, 4);
+    }
+
+    // Chest light
+    ctx.beginPath();
+    ctx.arc(p.facing * 2, -p.h + 21, 2.6, 0, Math.PI * 2);
+    ctx.fillStyle = "#5ef2c0";
+    ctx.fill();
+
+    ctx.restore();
+  }
+
   function renderGameplay(isLight) {
     const lvl = currentLevel();
 
@@ -426,15 +488,7 @@
     ctx.fillRect(lvl.exit.x, lvl.exit.y, lvl.exit.w, lvl.exit.h);
 
     // Pip (appears ONLY in gameplay) with squash-and-stretch
-    ctx.save();
-    ctx.translate(p.x + p.w / 2, p.y + p.h);
-    ctx.scale(p.scaleX, p.scaleY);
-    ctx.fillStyle = "#ffffff";
-    ctx.fillRect(-p.w / 2, -p.h, p.w, p.h);
-    ctx.fillStyle = "#0b0e23";
-    const eyeX = p.facing > 0 ? p.w / 2 - 9 : -p.w / 2 + 4;
-    ctx.fillRect(eyeX, -p.h + 8, 5, 6);
-    ctx.restore();
+    drawPip(p);
 
     // Swing tip
     if (lvl.tip) {
