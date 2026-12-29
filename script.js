@@ -5,6 +5,24 @@
   const WIDTH = canvas.width;
   const HEIGHT = canvas.height;
 
+  // Core physics & gameplay constants
+  const FIXED_DT = 1 / 60;
+  const GRAVITY = 1500;
+  const JUMP_SPEED = 610;
+  const GRAPPLE_REACH = 360;
+  const PLAYER_WIDTH = 26;
+  const PLAYER_HEIGHT = 34;
+  const MOVE_ACCEL = 2200;
+  const MAX_RUN_SPEED = 320;
+  const GROUND_FRICTION = 1800;
+  const AIR_DRAG = 0.992;
+
+  const STATES = {
+    MENU: "MENU",
+    PLAY: "PLAY",
+    RESULT: "RESULT"
+  };
+
   const ui = {
     btnStart: document.getElementById("btnStart"),
     btnRestart: document.getElementById("btnRestart"),
@@ -19,23 +37,71 @@
   };
 
   const state = {
-    screen: "menu", // menu | playing | paused | chapters
+    mode: STATES.MENU,
+    paused: false,
+    showChapters: false,
     soundEnabled: true,
     theme: localStorage.getItem("hookThrownTheme") || "dark",
+    time: 0,
+    falls: 0,
     input: {
       left: false,
       right: false,
       jump: false,
       grab: false
-    }
+    },
+    player: {
+      x: 120,
+      y: 480,
+      vx: 0,
+      vy: 0,
+      w: PLAYER_WIDTH,
+      h: PLAYER_HEIGHT,
+      onGround: false,
+      facing: 1,
+      grappleRing: null,
+      ropeLength: 0
+    },
+    platforms: [
+      { x: 60, y: 540, w: 260, h: 28 },
+      { x: 920, y: 540, w: 280, h: 28 }
+    ],
+    rings: [
+      { x: 620, y: 270, r: 16 }
+    ],
+    exit: { x: 1110, y: 472, w: 46, h: 68 }
   };
+
+  function resetPlayer() {
+    const p = state.player;
+    p.x = 120;
+    p.y = 480;
+    p.vx = 0;
+    p.vy = 0;
+    p.onGround = false;
+    p.grappleRing = null;
+    p.ropeLength = 0;
+  }
+
+  function startPlay() {
+    state.mode = STATES.PLAY;
+    state.paused = false;
+    state.showChapters = false;
+    state.time = 0;
+    state.falls = 0;
+    resetPlayer();
+  }
+
+  function finishLevel() {
+    state.mode = STATES.RESULT;
+    state.player.grappleRing = null;
+  }
 
   function applyTheme(theme) {
     state.theme = theme;
     document.documentElement.setAttribute("data-theme", theme);
     localStorage.setItem("hookThrownTheme", theme);
     ui.btnTheme.textContent = `Theme: ${theme === "dark" ? "Dark" : "Light"}`;
-    render();
   }
 
   function toggleSound() {
@@ -44,32 +110,136 @@
     ui.btnSound.innerHTML = `Sound: ${state.soundEnabled ? "On" : "Off"} <kbd>M</kbd>`;
   }
 
-  function startGameplay() {
-    state.screen = "playing";
-    render();
-  }
-
-  function restartLevel() {
-    state.screen = "playing";
-    render();
-  }
-
   function togglePause() {
-    if (state.screen === "playing") {
-      state.screen = "paused";
-    } else if (state.screen === "paused") {
-      state.screen = "playing";
+    if (state.mode === STATES.PLAY) {
+      state.paused = !state.paused;
     }
-    render();
   }
 
   function toggleChapters() {
-    state.screen = state.screen === "chapters" ? "menu" : "chapters";
-    render();
+    state.showChapters = !state.showChapters;
   }
 
-  function render() {
-    const isLight = state.theme === "light";
+  function findNearestRing(px, py) {
+    let best = null;
+    let bestDist = GRAPPLE_REACH;
+    for (const ring of state.rings) {
+      const dist = Math.hypot(ring.x - px, ring.y - py);
+      if (dist <= bestDist) {
+        bestDist = dist;
+        best = ring;
+      }
+    }
+    return best;
+  }
+
+  function stepPhysics(dt) {
+    if (state.mode !== STATES.PLAY || state.paused) return;
+
+    state.time += dt;
+    const p = state.player;
+    const moveDir = (state.input.right ? 1 : 0) - (state.input.left ? 1 : 0);
+    if (moveDir !== 0) p.facing = moveDir;
+
+    // Grapple attach / release
+    const centerX = p.x + p.w / 2;
+    const centerY = p.y + p.h / 2;
+    if (state.input.grab) {
+      if (!p.grappleRing) {
+        const ring = findNearestRing(centerX, centerY);
+        if (ring) {
+          p.grappleRing = ring;
+          p.ropeLength = Math.max(70, Math.min(GRAPPLE_REACH, Math.hypot(ring.x - centerX, ring.y - centerY)));
+        }
+      }
+    } else {
+      p.grappleRing = null;
+    }
+
+    // Horizontal movement
+    if (moveDir !== 0) {
+      const accel = p.grappleRing ? MOVE_ACCEL * 0.65 : MOVE_ACCEL;
+      p.vx += moveDir * accel * dt;
+      if (!p.grappleRing) {
+        p.vx = Math.max(-MAX_RUN_SPEED, Math.min(MAX_RUN_SPEED, p.vx));
+      }
+    } else if (p.onGround) {
+      const drop = GROUND_FRICTION * dt;
+      if (Math.abs(p.vx) <= drop) p.vx = 0;
+      else p.vx -= Math.sign(p.vx) * drop;
+    }
+
+    // Jump
+    if (state.input.jump && p.onGround) {
+      p.vy = -JUMP_SPEED;
+      p.onGround = false;
+    }
+
+    // Gravity
+    p.vy += GRAVITY * dt;
+    if (!p.onGround) {
+      p.vx *= AIR_DRAG;
+    }
+
+    // Integrate position
+    p.x += p.vx * dt;
+    p.y += p.vy * dt;
+
+    // Grapple pendulum constraint
+    if (p.grappleRing) {
+      const cx = p.x + p.w / 2;
+      const cy = p.y + p.h / 2;
+      const dx = cx - p.grappleRing.x;
+      const dy = cy - p.grappleRing.y;
+      const dist = Math.hypot(dx, dy) || 1;
+      if (dist > p.ropeLength) {
+        const nx = dx / dist;
+        const ny = dy / dist;
+        p.x = p.grappleRing.x + nx * p.ropeLength - p.w / 2;
+        p.y = p.grappleRing.y + ny * p.ropeLength - p.h / 2;
+
+        const radialVel = p.vx * nx + p.vy * ny;
+        if (radialVel > 0) {
+          p.vx -= radialVel * nx;
+          p.vy -= radialVel * ny;
+        }
+      }
+    }
+
+    // Platform collisions
+    p.onGround = false;
+    for (const plat of state.platforms) {
+      const overlapX = p.x < plat.x + plat.w && p.x + p.w > plat.x;
+      const overlapY = p.y < plat.y + plat.h && p.y + p.h > plat.y;
+      if (overlapX && overlapY) {
+        const prevBottom = p.y + p.h - p.vy * dt;
+        if (p.vy >= 0 && prevBottom <= plat.y + 10) {
+          p.y = plat.y - p.h;
+          p.vy = 0;
+          p.onGround = true;
+        }
+      }
+    }
+
+    // Fall respawn
+    if (p.y > HEIGHT + 80) {
+      state.falls += 1;
+      resetPlayer();
+    }
+
+    // Exit check
+    const ex = state.exit;
+    if (
+      p.x < ex.x + ex.w &&
+      p.x + p.w > ex.x &&
+      p.y < ex.y + ex.h &&
+      p.y + p.h > ex.y
+    ) {
+      finishLevel();
+    }
+  }
+
+  function renderBackground(isLight) {
     const sky = ctx.createLinearGradient(0, 0, 0, HEIGHT);
     if (isLight) {
       sky.addColorStop(0, "#dbe5ff");
@@ -90,23 +260,110 @@
       ctx.arc(x, y, r * 0.6, 0, Math.PI * 2);
       ctx.fill();
     }
+  }
+
+  function renderGameplay(isLight) {
+    // Platforms
+    for (const plat of state.platforms) {
+      ctx.fillStyle = isLight ? "#364374" : "#222b5c";
+      ctx.fillRect(plat.x, plat.y, plat.w, plat.h);
+      ctx.fillStyle = "#5ef2c0";
+      ctx.fillRect(plat.x, plat.y, plat.w, 4);
+    }
+
+    // Grapple rings
+    const p = state.player;
+    const cx = p.x + p.w / 2;
+    const cy = p.y + p.h / 2;
+    for (const ring of state.rings) {
+      const inRange = Math.hypot(ring.x - cx, ring.y - cy) <= GRAPPLE_REACH;
+      ctx.beginPath();
+      ctx.arc(ring.x, ring.y, ring.r, 0, Math.PI * 2);
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = inRange ? "#5ef2c0" : "rgba(94, 242, 192, 0.45)";
+      ctx.stroke();
+    }
+
+    // Grapple line
+    if (p.grappleRing) {
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(p.grappleRing.x, p.grappleRing.y);
+      ctx.lineWidth = 3;
+      ctx.strokeStyle = "#5ef2c0";
+      ctx.stroke();
+    }
+
+    // Green Exit
+    ctx.fillStyle = "#2ee59d";
+    ctx.fillRect(state.exit.x, state.exit.y, state.exit.w, state.exit.h);
+
+    // Pip (appears ONLY in gameplay)
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(p.x, p.y, p.w, p.h);
+    ctx.fillStyle = "#0b0e23";
+    const eyeX = p.facing > 0 ? p.x + p.w - 9 : p.x + 4;
+    ctx.fillRect(eyeX, p.y + 8, 5, 6);
+
+    // HUD
+    ctx.textAlign = "left";
+    ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
+    ctx.font = "600 18px 'Chakra Petch', sans-serif";
+    ctx.fillText(`Time: ${state.time.toFixed(1)}s   Falls: ${state.falls}`, 24, 34);
+
+    if (state.paused) {
+      ctx.fillStyle = "rgba(11, 14, 35, 0.65)";
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#5ef2c0";
+      ctx.font = "700 44px 'Chakra Petch', sans-serif";
+      ctx.fillText("PAUSED", WIDTH / 2, HEIGHT / 2);
+    }
+  }
+
+  function render() {
+    const isLight = state.theme === "light";
+    renderBackground(isLight);
+
+    if (state.mode === STATES.PLAY) {
+      renderGameplay(isLight);
+      return;
+    }
 
     ctx.textAlign = "center";
     ctx.fillStyle = isLight ? "#0d9f74" : "#5ef2c0";
     ctx.font = "700 52px 'Chakra Petch', sans-serif";
-    ctx.fillText("HOOK THROWN", WIDTH / 2, HEIGHT / 2 - 24);
 
-    ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
-    ctx.font = "500 20px 'Barlow', sans-serif";
-    const statusText =
-      state.screen === "playing"
-        ? "Gameplay Active — Press Esc to Pause or R to Restart"
-        : state.screen === "paused"
-          ? "Paused — Press Esc to Resume"
-          : state.screen === "chapters"
-            ? "Chapters — Select a chapter or press Enter to Start"
-            : "Press Start or Enter to enter Chapter 1 directly";
-    ctx.fillText(statusText, WIDTH / 2, HEIGHT / 2 + 22);
+    if (state.mode === STATES.MENU) {
+      ctx.fillText("HOOK THROWN", WIDTH / 2, HEIGHT / 2 - 20);
+      ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
+      ctx.font = "500 20px 'Barlow', sans-serif";
+      ctx.fillText("Press Start or Enter to enter gameplay directly", WIDTH / 2, HEIGHT / 2 + 24);
+    } else if (state.mode === STATES.RESULT) {
+      ctx.fillText("CHAPTER COMPLETE", WIDTH / 2, HEIGHT / 2 - 28);
+      ctx.fillStyle = isLight ? "#141a38" : "#eef3ff";
+      ctx.font = "500 22px 'Barlow', sans-serif";
+      ctx.fillText(`Time: ${state.time.toFixed(2)}s  |  Falls: ${state.falls}`, WIDTH / 2, HEIGHT / 2 + 16);
+      ctx.fillText("Press R or Restart to play again", WIDTH / 2, HEIGHT / 2 + 52);
+    }
+  }
+
+  // Fixed 60Hz physics loop
+  let lastTime = performance.now();
+  let accumulator = 0;
+
+  function loop(now) {
+    const frameDt = Math.min(0.1, (now - lastTime) / 1000);
+    lastTime = now;
+    accumulator += frameDt;
+
+    while (accumulator >= FIXED_DT) {
+      stepPhysics(FIXED_DT);
+      accumulator -= FIXED_DT;
+    }
+
+    render();
+    requestAnimationFrame(loop);
   }
 
   function bindTouchButton(el, key) {
@@ -114,7 +371,6 @@
       state.input[key] = active;
       el.classList.toggle("is-active", active);
     };
-
     el.addEventListener("pointerdown", (e) => {
       e.preventDefault();
       setActive(true);
@@ -124,8 +380,8 @@
     el.addEventListener("pointerleave", () => setActive(false));
   }
 
-  ui.btnStart.addEventListener("click", startGameplay);
-  ui.btnRestart.addEventListener("click", restartLevel);
+  ui.btnStart.addEventListener("click", startPlay);
+  ui.btnRestart.addEventListener("click", startPlay);
   ui.btnPause.addEventListener("click", togglePause);
   ui.btnChapters.addEventListener("click", toggleChapters);
   ui.btnSound.addEventListener("click", toggleSound);
@@ -138,19 +394,36 @@
   bindTouchButton(ui.touchJump, "jump");
   bindTouchButton(ui.touchGrab, "grab");
 
+  canvas.addEventListener("mousedown", () => {
+    state.input.grab = true;
+  });
+  window.addEventListener("mouseup", () => {
+    state.input.grab = false;
+  });
+
   window.addEventListener("keydown", (e) => {
-    if (e.key === "Enter") {
-      startGameplay();
-    } else if (e.key === "r" || e.key === "R") {
-      restartLevel();
-    } else if (e.key === "Escape") {
-      togglePause();
-    } else if (e.key === "l" || e.key === "L") {
-      toggleChapters();
-    } else if (e.key === "m" || e.key === "M") {
-      toggleSound();
+    if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") state.input.left = true;
+    if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") state.input.right = true;
+    if (e.key === "w" || e.key === "W" || e.key === "ArrowUp" || e.key === " ") {
+      if (state.mode === STATES.PLAY) e.preventDefault();
+      state.input.jump = true;
     }
+    if (e.key === "k" || e.key === "K" || e.key === "Shift") state.input.grab = true;
+
+    if (e.key === "Enter") startPlay();
+    else if (e.key === "r" || e.key === "R") startPlay();
+    else if (e.key === "Escape") togglePause();
+    else if (e.key === "l" || e.key === "L") toggleChapters();
+    else if (e.key === "m" || e.key === "M") toggleSound();
+  });
+
+  window.addEventListener("keyup", (e) => {
+    if (e.key === "a" || e.key === "A" || e.key === "ArrowLeft") state.input.left = false;
+    if (e.key === "d" || e.key === "D" || e.key === "ArrowRight") state.input.right = false;
+    if (e.key === "w" || e.key === "W" || e.key === "ArrowUp" || e.key === " ") state.input.jump = false;
+    if (e.key === "k" || e.key === "K" || e.key === "Shift") state.input.grab = false;
   });
 
   applyTheme(state.theme);
+  requestAnimationFrame(loop);
 })();
